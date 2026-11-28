@@ -1,0 +1,8 @@
+# macOS
+.DS_Store
+
+# Local runtime / logs / scratch
+.venv/
+nvim.log
+bak/
+minimal_test.lua

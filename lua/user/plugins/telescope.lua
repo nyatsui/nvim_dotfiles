@@ -301,6 +301,54 @@ return {
         })
       end
 
+      -- リスト収集中でも先頭候補 (1行目) を即座に選択ハイライトし、
+      -- <CR> で開く対象と <C-g> の移動元が常に視覚的に分かるようにする
+      local function enable_live_selection(picker)
+        local orig_entry_adder = picker.entry_adder
+        local orig_move_selection = picker.move_selection
+        local orig_do_selection = picker._do_selection
+        local user_moved_find_id = nil
+        local select_scheduled = false
+
+        picker.move_selection = function(self, change)
+          user_moved_find_id = self._find_id
+          return orig_move_selection(self, change)
+        end
+
+        picker.entry_adder = function(self, index, entry, score, insert)
+          orig_entry_adder(self, index, entry, score, insert)
+          if index == 1 and user_moved_find_id ~= self._find_id and not select_scheduled then
+            select_scheduled = true
+            local target_find_id = self._find_id
+            vim.schedule(function()
+              select_scheduled = false
+              if self.closed or self._find_id ~= target_find_id then
+                return
+              end
+              if user_moved_find_id == self._find_id then
+                return
+              end
+              if self.results_bufnr and vim.api.nvim_buf_is_valid(self.results_bufnr)
+                and self.results_win and vim.api.nvim_win_is_valid(self.results_win)
+                and self.manager and self.manager:num_results() > 0 then
+                self:set_selection(self:get_reset_row())
+              end
+            end)
+          end
+        end
+
+        picker._do_selection = function(self, prompt)
+          -- 収集中にユーザーがすでに <C-g>/<C-t> で移動済みなら、完了時に先頭へ戻さない
+          if user_moved_find_id == self._find_id and self._selection_row ~= nil and self:can_select_row(self._selection_row) then
+            self:set_selection(self._selection_row)
+            return
+          end
+          return orig_do_selection(self, prompt)
+        end
+
+        return picker
+      end
+
       local function run_live_grep()
         local pickers = require("telescope.pickers")
         local sorters = require("telescope.sorters")
@@ -373,25 +421,23 @@ return {
 
         local finder = new_cancelable_job_finder(command_generator, entry_maker, cwd)
 
-        pickers
-          .new({ cwd = cwd }, {
-            prompt_title = "Live Grep",
-            finder = finder,
-            previewer = conf.grep_previewer({ cwd = cwd }),
-            sorter = sorters.highlighter_only({}),
-            push_cursor_on_edit = true,
-            attach_mappings = function(prompt_bufnr, keymap)
-              keymap("i", "<c-space>", actions.to_fuzzy_refine)
-              -- 入力が変わった瞬間に実行中の検索プロセスを即時キャンセルして次の検索へ切り替える
-              vim.api.nvim_buf_attach(prompt_bufnr, false, {
-                on_lines = function()
-                  finder.cancel()
-                end,
-              })
-              return true
-            end,
-          })
-          :find()
+        enable_live_selection(pickers.new({ cwd = cwd }, {
+          prompt_title = "Live Grep",
+          finder = finder,
+          previewer = conf.grep_previewer({ cwd = cwd }),
+          sorter = sorters.highlighter_only({}),
+          push_cursor_on_edit = true,
+          attach_mappings = function(prompt_bufnr, keymap)
+            keymap("i", "<c-space>", actions.to_fuzzy_refine)
+            -- 入力が変わった瞬間に実行中の検索プロセスを即時キャンセルして次の検索へ切り替える
+            vim.api.nvim_buf_attach(prompt_bufnr, false, {
+              on_lines = function()
+                finder.cancel()
+              end,
+            })
+            return true
+          end,
+        })):find()
       end
 
       --======================================================================
@@ -441,6 +487,68 @@ return {
           },
         },
       })
+
+      --======================================================================
+      -- sp で除外するバイナリ・非テキストファイル (O(1) 拡張子/ファイル名判定)
+      --======================================================================
+      local ignored_filenames = {
+        [".ds_store"] = true,
+        ["thumbs.db"] = true,
+        ["desktop.ini"] = true,
+        [".localized"] = true,
+      }
+
+      local ignored_extensions = {
+        -- 画像 (svg はテキスト編集対象なので残す)
+        png = true, jpg = true, jpeg = true, gif = true, webp = true,
+        bmp = true, ico = true, icns = true, tif = true, tiff = true,
+        heic = true, heif = true, avif = true, psd = true, ai = true,
+        eps = true, raw = true, cr2 = true, nef = true,
+        -- 音声・動画
+        mp3 = true, wav = true, flac = true, aac = true, ogg = true,
+        m4a = true, wma = true, aiff = true, mid = true, midi = true,
+        mp4 = true, mov = true, avi = true, mkv = true, webm = true,
+        wmv = true, flv = true, m4v = true, mpeg = true, mpg = true,
+        -- アーカイブ・パッケージ・ディスクイメージ
+        zip = true, tar = true, gz = true, tgz = true, bz2 = true,
+        xz = true, ["7z"] = true, rar = true, zst = true, lz4 = true,
+        jar = true, war = true, ear = true, whl = true, egg = true,
+        dmg = true, pkg = true, iso = true, deb = true, rpm = true,
+        apk = true, ipa = true,
+        -- コンパイル済み・バイナリ・共有ライブラリ・バイトコード
+        o = true, a = true, so = true, dylib = true, dll = true,
+        exe = true, bin = true, obj = true, lib = true, class = true,
+        pyc = true, pyo = true, pyd = true, wasm = true, beam = true,
+        elc = true, luac = true, rlib = true, pdb = true, ilk = true,
+        exp = true, out = true, node = true,
+        -- Office・PDF・電子書籍
+        pdf = true, doc = true, docx = true, xls = true, xlsx = true,
+        xlsm = true, xlsb = true, ppt = true, pptx = true, odt = true,
+        ods = true, odp = true, pages = true, numbers = true, key = true,
+        epub = true, mobi = true,
+        -- フォント
+        ttf = true, otf = true, woff = true, woff2 = true, eot = true,
+        -- DB・機械学習モデル・バイナリデータ・スワップ
+        db = true, sqlite = true, sqlite3 = true, ["sqlite-wal"] = true,
+        ["sqlite-shm"] = true, ldb = true, mdb = true, parquet = true,
+        feather = true, arrow = true, hdf5 = true, h5 = true, npy = true,
+        npz = true, pkl = true, pickle = true, pt = true, pth = true,
+        ckpt = true, onnx = true, safetensors = true, gguf = true,
+        pb = true, avro = true, orc = true, dat = true, ibgzenc = true,
+        swp = true, swo = true, swn = true,
+      }
+
+      local function is_binary_or_junk(rel)
+        if rel:find("%.dSYM/", 1) or rel:find("%.app/", 1) then
+          return true
+        end
+        local basename = (rel:match("([^/]+)$") or rel):lower()
+        if ignored_filenames[basename] then
+          return true
+        end
+        local ext = basename:match(".+%.([^.]+)$")
+        return ext ~= nil and ignored_extensions[ext] == true
+      end
 
       local function run_buffers_and_files()
         local pickers = require("telescope.pickers")
@@ -550,6 +658,9 @@ return {
             return nil
           end
           local rel = line:gsub("^%./", "")
+          if is_binary_or_junk(rel) then
+            return nil
+          end
           if seen_rel[rel] then
             return nil
           end
@@ -606,15 +717,13 @@ return {
           highlighter = base_sorter.highlighter,
         })
 
-        pickers
-          .new({ cwd = cwd }, {
-            prompt_title = "Buffers & Files",
-            __locations_input = true,
-            finder = finder,
-            previewer = conf.grep_previewer({ cwd = cwd }),
-            sorter = buffer_first_sorter,
-          })
-          :find()
+        enable_live_selection(pickers.new({ cwd = cwd }, {
+          prompt_title = "Buffers & Files",
+          __locations_input = true,
+          finder = finder,
+          previewer = conf.grep_previewer({ cwd = cwd }),
+          sorter = buffer_first_sorter,
+        })):find()
       end
 
       --======================================================================

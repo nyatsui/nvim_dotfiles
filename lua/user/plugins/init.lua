@@ -18,7 +18,7 @@ local plugin_config_files = {
   "user.plugins.completion",
   -- "user.plugins.ddu", -- telescope.nvim を試用中 (戻す場合はこちらを有効化して telescope をコメントアウト)
   "user.plugins.telescope",
-  "user.plugins.terminal",
+  -- "user.plugins.terminal", -- deol.nvim を使用しているため ddt.vim (denops/ddu 依存) は無効化
   "user.plugins.ai",
   "user.plugins.git",
   "user.plugins.editing",

@@ -22,13 +22,6 @@ return {
   -- kanaさんのoperator/textobjプラグイン群
   { "kana/vim-operator-user" },
   {
-    "kana/vim-operator-replace",
-    dependencies = { "kana/vim-operator-user" },
-    init = function()
-      vim.api.nvim_set_keymap("n", "sr", "<Plug>(operator-replace)", {})
-    end,
-  },
-  {
     "rhysd/vim-operator-surround",
     dependencies = { "kana/vim-operator-user" },
     init = function()
@@ -76,7 +69,6 @@ return {
     end,
   },
 
-  -- その他
-  { "editorconfig/editorconfig-vim" },
+  -- その他 (EditorConfig は Neovim 0.9+ 標準組み込みのため editorconfig-vim は不要)
   { "chrismccord/bclose.vim" },
 }

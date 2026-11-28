@@ -7,9 +7,7 @@ return {
   {
     "williamboman/mason.nvim",
     config = function()
-      require("mason").setup({
-        ensure_installed = { "pyright", "lua_ls" },
-      })
+      require("mason").setup({})
     end,
   },
 

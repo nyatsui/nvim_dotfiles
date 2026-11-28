@@ -17,6 +17,7 @@ opt.cursorline = true -- カーソル行をハイライト
 opt.cursorcolumn = true -- カーソル列をハイライト
 opt.scrolloff = 8 -- スクロール時に上下8行の余裕を保つ
 opt.laststatus = 3 -- グローバルステータスラインを常に表示
+opt.showmode = false -- lualineでモード表示するため下部の -- INSERT -- 表示を抑止
 opt.showcmd = true -- 入力中のコマンドを表示
 opt.ruler = true -- ルーラーを表示
 opt.splitbelow = true -- 水平分割時に新しいウィンドウを下に
@@ -42,7 +43,7 @@ opt.mouse = 'a' -- マウスをすべてのモードで有効に
 opt.clipboard = 'unnamedplus' -- OSのクリップボードと連携
 opt.virtualedit = 'onemore,block'
 opt.compatible = false -- Be iMproved!
-opt.lazyredraw = true -- 描画を遅延させてパフォーマンス向上
+opt.lazyredraw = false -- Neovim 0.11のフローティングUI・補完描画を阻害しないよう無効化
 
 -- ESCキーの連打で検索ハイライトを消す
 vim.keymap.set('n', '<Esc><Esc>', '<Cmd>nohlsearch<CR>', { silent = true })

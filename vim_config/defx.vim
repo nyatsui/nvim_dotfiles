@@ -11,7 +11,6 @@ function! s:defx_my_settings() abort
   nnoremap <silent><buffer><expr> O defx#async_action('drop')
   nnoremap <silent><buffer><expr> c defx#do_action('copy')
   nnoremap <silent><buffer><expr> ! defx#do_action('execute_command')
-  nnoremap <silent><buffer> m m
   nnoremap <silent><buffer><expr> m defx#do_action('move')
   nnoremap <silent><buffer><expr> p defx#do_action('paste')
   nnoremap <silent><buffer><expr> l defx#async_action('open_directory')
@@ -30,11 +29,11 @@ function! s:defx_my_settings() abort
   nnoremap <silent><buffer><expr> ya defx#do_action('yank_path')
   nnoremap <silent><buffer><expr> h defx#do_action('cd', ['..'])
   nnoremap <silent><buffer><expr> ~ defx#do_action('cd')
-  nnoremap <silent><buffer><expr> defx#do_action('cd', getcwd())
+  nnoremap <silent><buffer><expr> \ defx#do_action('cd', getcwd())
   nnoremap <silent><buffer><expr> q defx#do_action('quit')
   nnoremap <silent><buffer> sq sq
-  nnoremap <silent><buffer><expr> <Space> defx#do_action('toggle_select') . 'j'
-  vnoremap <silent><buffer><expr> <Space> defx#do_action('toggle_select_visual')
+  nnoremap <silent><buffer><nowait><expr> <Space> defx#do_action('toggle_select') . 'j'
+  vnoremap <silent><buffer><nowait><expr> <Space> defx#do_action('toggle_select_visual')
   nnoremap <silent><buffer><expr> * defx#do_action('toggle_select_all')
   nnoremap <silent><buffer><expr> j line('.') == line('$') ? 'gg' : 'j'
   nnoremap <silent><buffer><expr> k line('.') == 1 ? 'G' : 'k'

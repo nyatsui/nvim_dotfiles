@@ -18,14 +18,14 @@ return {
         },
       })
 
-      -- 起動キーマップ (defx.vim と同じ操作体系)
+      -- 起動キーマップ (タブ固有 ID ごとに独立した luafx インスタンスを保持)
       map("n", "<Space>f", function()
         luafx.open({
           listed = true,
           resume = true,
           split = "no",
           winwidth = 200,
-          buffer_name = "tab" .. vim.fn.tabpagenr(),
+          buffer_name = "tab" .. vim.api.nvim_get_current_tabpage(),
         })
       end, { silent = true, desc = "Luafx: Full filer" })
 
@@ -36,7 +36,7 @@ return {
           resume = true,
           columns = "mark:indent:icon:filename",
           winwidth = 35,
-          buffer_name = "tab" .. vim.fn.tabpagenr(),
+          buffer_name = "tab" .. vim.api.nvim_get_current_tabpage(),
         })
       end, { silent = true, desc = "Luafx: Sidebar tree" })
 
@@ -101,7 +101,7 @@ return {
               local cur_view = luafx.current_view()
               luafx.open({
                 path = cur_view and cur_view.tree.root or vim.fn.getcwd(),
-                buffer_name = "temp",
+                buffer_name = "tab" .. vim.api.nvim_get_current_tabpage() .. "_sub",
                 split = "vertical",
                 direction = "botright",
                 winwidth = math.floor(vim.o.columns / 2),

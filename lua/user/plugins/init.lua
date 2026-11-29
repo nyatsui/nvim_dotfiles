@@ -22,7 +22,8 @@ local plugin_config_files = {
   "user.plugins.ai",
   "user.plugins.git",
   "user.plugins.editing",
-  "user.plugins.defx",
+  -- "user.plugins.defx", -- luafx.nvim を試用中 (戻す場合はこちらを有効化して luafx をコメントアウト)
+  "user.plugins.luafx",
   "user.plugins.deol",
 }
 

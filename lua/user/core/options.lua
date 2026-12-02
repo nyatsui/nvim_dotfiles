@@ -47,3 +47,31 @@ opt.lazyredraw = false -- Neovim 0.11のフローティングUI・補完描画�
 
 -- ESCキーの連打で検索ハイライトを消す
 vim.keymap.set('n', '<Esc><Esc>', '<Cmd>nohlsearch<CR>', { silent = true })
+
+-- deol / terminal / ファイラー等の特殊バッファを開いたウィンドウで通常ファイルを開いた際、
+-- ウィンドウローカルの nonumber / nolist 等が残ったり、他プラグインが vim.go.number を
+-- 上書きした場合でも通常エディタ設定を確実に復元する (Neovim 0.12.2 等での対策)
+vim.api.nvim_create_autocmd('BufWinEnter', {
+  group = vim.api.nvim_create_augroup('RestoreEditorWinOpts', { clear = true }),
+  pattern = '*',
+  callback = function(ev)
+    local win = vim.api.nvim_get_current_win()
+    if vim.api.nvim_win_get_buf(win) ~= ev.buf then
+      return
+    end
+    if vim.api.nvim_win_get_config(win).relative ~= '' then
+      return
+    end
+    if vim.bo[ev.buf].buftype ~= '' then
+      return
+    end
+    local wo = vim.wo[win][0]
+    wo.number = true
+    wo.relativenumber = false
+    wo.signcolumn = 'auto'
+    wo.foldcolumn = '0'
+    wo.list = true
+    wo.cursorline = true
+    wo.cursorcolumn = true
+  end,
+})

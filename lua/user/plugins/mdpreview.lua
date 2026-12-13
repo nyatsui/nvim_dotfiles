@@ -11,6 +11,7 @@ return {
       "MdPreviewClose",
       "MdPreviewToc",
       "MdPreviewRefresh",
+      "MdPreviewMathMode",
     },
     keys = {
       { "<leader>mp", "<cmd>MdPreview<cr>", desc = "Markdown live preview" },

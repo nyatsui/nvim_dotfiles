@@ -11,12 +11,14 @@ return {
       "MdPreviewClose",
       "MdPreviewToc",
       "MdPreviewRefresh",
+      "MdPreviewImages",
       "MdPreviewMathMode",
       "MdPreviewTableBorders",
     },
     keys = {
       { "<leader>mp", "<cmd>MdPreview<cr>", desc = "Markdown live preview" },
       { "<leader>mt", "<cmd>MdPreviewToc<cr>", desc = "Markdown TOC" },
+      { "<leader>mi", "<cmd>MdPreviewImages<cr>", desc = "Markdown inline images" },
       { "<leader>mb", "<cmd>MdPreviewTableBorders<cr>", desc = "Markdown table row borders" },
     },
     opts = {

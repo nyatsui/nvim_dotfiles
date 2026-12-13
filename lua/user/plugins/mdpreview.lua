@@ -12,16 +12,19 @@ return {
       "MdPreviewToc",
       "MdPreviewRefresh",
       "MdPreviewMathMode",
+      "MdPreviewTableBorders",
     },
     keys = {
       { "<leader>mp", "<cmd>MdPreview<cr>", desc = "Markdown live preview" },
       { "<leader>mt", "<cmd>MdPreviewToc<cr>", desc = "Markdown TOC" },
+      { "<leader>mb", "<cmd>MdPreviewTableBorders<cr>", desc = "Markdown table row borders" },
     },
     opts = {
       split = "right",
       debounce_ms = 50,
       sync_scroll = true,
       treesitter_code = true,
+      table_row_separator = true, -- 各データ行の間に細線（タイトル行下は太線）
       -- termaid (mermaid) や utftex (math/latex) が PATH にあれば非同期で自動利用
       auto_detect_renderers = true,
     },

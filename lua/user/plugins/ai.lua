@@ -55,6 +55,7 @@ return {
       ui = {
         -- Coagent パネル内で表・見出し・コード枠などをリッチ Markdown プレビュー表示（gv / /preview で生表示と切替可）
         markdown = "rich",
+        table_row_separator = true, -- 各データ行の間に細線（タイトル行下は太線）
       },
     },
   },

@@ -34,7 +34,7 @@ return {
     dependencies = { "CopilotC-Nvim/CopilotChat.nvim" },
     cmd = {
       "Coagent", "CoagentToggle", "CoagentStop", "CoagentSessions", "CoagentMode",
-      "CoagentModel", "CoagentChanges", "CoagentResume", "CoagentUsage", "CoagentProcesses",
+      "CoagentModel", "CoagentChanges", "CoagentResume", "CoagentUsage", "CoagentContext", "CoagentTokens", "CoagentLearn", "CoagentSupervise", "CoagentPreview", "CoagentProcesses",
     },
     keys = {
       { "<leader>aa", "<cmd>CoagentToggle<cr>", desc = "Coagent" },
@@ -51,6 +51,10 @@ return {
         -- judge が ask と判断したコマンドは、こちらに聞かずにエージェントへ理由付きで戻す
         -- （削除・作業ディレクトリ外・ネットワーク・インストールは従来どおりこちらに聞く）
         on_ask = "agent",
+      },
+      ui = {
+        -- Coagent パネル内で表・見出し・コード枠などをリッチ Markdown プレビュー表示（gv / /preview で生表示と切替可）
+        markdown = "rich",
       },
     },
   },

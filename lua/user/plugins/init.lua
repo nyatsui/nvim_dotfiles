@@ -25,6 +25,7 @@ local plugin_config_files = {
   -- "user.plugins.defx", -- luafx.nvim を試用中 (戻す場合はこちらを有効化して luafx をコメントアウト)
   "user.plugins.luafx",
   "user.plugins.deol",
+  "user.plugins.mdpreview",
 }
 
 -- 各ファイルを読み込み、メインのpluginsリストに内容を結合していく

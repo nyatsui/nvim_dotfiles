@@ -50,35 +50,80 @@ return {
         return vim.fs.find(".git", { upward = true, path = fn.getcwd() })[1] ~= nil
       end
 
-      local function get_find_command()
+      local function detect_local_venvs(cwd)
+        local found = {}
+        local handle = vim.uv.fs_scandir(cwd)
+        if not handle then
+          return found
+        end
+        while true do
+          local name, ftype = vim.uv.fs_scandir_next(handle)
+          if not name then
+            break
+          end
+          if name ~= ".git" and name ~= ".venv" and name ~= "venv" and name ~= "node_modules" then
+            local abs = cwd .. "/" .. name
+            if not ftype or ftype == "link" then
+              local st = vim.uv.fs_stat(abs)
+              ftype = st and st.type or nil
+            end
+            if ftype == "directory" then
+              if vim.uv.fs_stat(abs .. "/pyvenv.cfg") or vim.uv.fs_stat(abs .. "/conda-meta") then
+                found[#found + 1] = name
+              end
+            end
+          end
+        end
+        return found
+      end
+
+      local function get_find_command(cwd)
+        local dir = cwd or fn.getcwd()
+        local heavy_dirs = {
+          ".git", ".venv", "venv", ".conda", "virtualenv",
+          "node_modules", "__pycache__", "site-packages", "dist-packages",
+          ".mypy_cache", ".pytest_cache", ".ruff_cache", ".dependencies",
+        }
+        for _, v in ipairs(detect_local_venvs(dir)) do
+          heavy_dirs[#heavy_dirs + 1] = v
+        end
+
         if fn.executable("fd") == 1 then
-          return { "fd", "--type", "f", "--color", "never", "--exclude", ".git" }
+          local cmd = { "fd", "--type", "f", "--color", "never" }
+          for _, d in ipairs(heavy_dirs) do
+            cmd[#cmd + 1] = "--exclude"
+            cmd[#cmd + 1] = d
+          end
+          return cmd
         elseif fn.executable("rg") == 1 then
-          return { "rg", "--files", "--glob", "!.git", "--color", "never", "--no-messages" }
+          local cmd = { "rg", "--files", "--color", "never", "--no-messages" }
+          for _, d in ipairs(heavy_dirs) do
+            cmd[#cmd + 1] = "--glob"
+            cmd[#cmd + 1] = "!" .. d
+            cmd[#cmd + 1] = "--glob"
+            cmd[#cmd + 1] = "!" .. d .. "/**"
+          end
+          return cmd
         elseif is_git_repo() then
-          return { "git", "ls-files", "--cached", "--others", "--exclude-standard" }
+          local cmd = { "git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "." }
+          for _, d in ipairs(heavy_dirs) do
+            cmd[#cmd + 1] = ":(exclude)" .. d
+          end
+          return cmd
         end
         -- 非 Git ディレクトリ (ホーム等) でも重いディレクトリを除外して高速検索
-        return {
-          "find", ".",
-          "-maxdepth", "5",
-          "(",
-            "-name", ".git", "-o",
-            "-name", ".venv", "-o",
-            "-name", "venv", "-o",
-            "-name", "node_modules", "-o",
-            "-name", "__pycache__", "-o",
-            "-name", ".dependencies", "-o",
-            "-name", "Library", "-o",
-            "-name", "Applications", "-o",
-            "-name", ".Trash", "-o",
-            "-name", ".cache", "-o",
-            "-name", ".local", "-o",
-            "-name", ".npm", "-o",
-            "-name", ".cargo",
-          ")", "-prune", "-o",
-          "-type", "f", "-print",
-        }
+        local cmd = { "find", ".", "-maxdepth", "5", "(" }
+        local extra = { "Library", "Applications", ".Trash", ".cache", ".local", ".npm", ".cargo" }
+        local all_prune = vim.list_extend(vim.deepcopy(heavy_dirs), extra)
+        for i, d in ipairs(all_prune) do
+          if i > 1 then
+            cmd[#cmd + 1] = "-o"
+          end
+          cmd[#cmd + 1] = "-name"
+          cmd[#cmd + 1] = d
+        end
+        vim.list_extend(cmd, { ")", "-prune", "-o", "-type", "f", "-print" })
+        return cmd
       end
 
       local function new_cancelable_job_finder(command_generator, entry_maker, cwd)
@@ -550,13 +595,243 @@ return {
         return ext ~= nil and ignored_extensions[ext] == true
       end
 
+      -- async_oneshot_finder の既知バグ (Lua では 0 が真のため 1 行ごとに yield される・
+      -- nil 穴で ipairs が止まる・収集中のキー入力で stdout:iter が競合して絞り込みが止まる) を
+      -- 回避する高速キャッシュ付き非同期ファインダー
+      local function new_cached_async_finder(opts)
+        local async = require("plenary.async")
+        local channel = require("plenary.async.control").channel
+
+        local entries = {}
+        for _, e in ipairs(opts.results or {}) do
+          e.index = #entries + 1
+          entries[#entries + 1] = e
+        end
+
+        local entry_maker = opts.entry_maker
+        local max_results = opts.max_results or 50000
+        local job_started = false
+        local job_done = false
+        local closed = false
+        local handle = nil
+        local stdout = nil
+        local active = nil
+        local gen = 0
+
+        local function wake_consumer(c)
+          if c and c.wake then
+            local w = c.wake
+            c.wake = nil
+            w()
+          end
+        end
+
+        local function stop_job(kill_proc)
+          if stdout and not stdout:is_closing() then
+            pcall(stdout.read_stop, stdout)
+            pcall(stdout.close, stdout)
+          end
+          stdout = nil
+          if handle and not handle:is_closing() then
+            if kill_proc then
+              pcall(vim.uv.process_kill, handle, "sigterm")
+            end
+            pcall(handle.close, handle)
+          end
+          handle = nil
+        end
+
+        local function feed_new_to_active()
+          local c = active
+          if not c or not c.caught_up or c.finished then
+            return
+          end
+          while c.next_idx <= #entries do
+            if active ~= c or closed then
+              return
+            end
+            local e = entries[c.next_idx]
+            c.next_idx = c.next_idx + 1
+            if c.process_result(e) then
+              c.finished = true
+              wake_consumer(c)
+              return
+            end
+          end
+          if job_done and not c.finished then
+            c.finished = true
+            c.process_complete()
+            wake_consumer(c)
+          end
+        end
+
+        local function finish_collection(kill_proc)
+          if job_done then
+            return
+          end
+          job_done = true
+          stop_job(kill_proc)
+          feed_new_to_active()
+        end
+
+        local function start_collection()
+          if job_started then
+            return
+          end
+          job_started = true
+
+          local cmd_spec = opts.fn_command()
+          if not cmd_spec or not cmd_spec.command then
+            job_done = true
+            return
+          end
+
+          stdout = vim.uv.new_pipe(false)
+          local remainder = ""
+
+          handle = vim.uv.spawn(cmd_spec.command, {
+            args = cmd_spec.args or {},
+            cwd = opts.cwd,
+            stdio = { nil, stdout, nil },
+          }, function()
+            vim.schedule(function()
+              if handle and not handle:is_closing() then
+                pcall(handle.close, handle)
+              end
+              handle = nil
+            end)
+          end)
+
+          if not handle then
+            finish_collection(false)
+            return
+          end
+
+          stdout:read_start(function(err, data)
+            vim.schedule(function()
+              if closed or job_done then
+                return
+              end
+              if err or data == nil then
+                if remainder ~= "" and #entries < max_results then
+                  local e = entry_maker(remainder)
+                  if e then
+                    e.index = #entries + 1
+                    entries[#entries + 1] = e
+                  end
+                end
+                remainder = ""
+                finish_collection(false)
+                return
+              end
+
+              local buf = remainder .. data:gsub("\r", "")
+              local start_i = 1
+              while true do
+                local nl = buf:find("\n", start_i, true)
+                if not nl then
+                  remainder = buf:sub(start_i)
+                  break
+                end
+                local line = buf:sub(start_i, nl - 1)
+                start_i = nl + 1
+                if #entries >= max_results then
+                  remainder = ""
+                  finish_collection(true)
+                  return
+                end
+                local e = entry_maker(line)
+                if e then
+                  e.index = #entries + 1
+                  entries[#entries + 1] = e
+                end
+              end
+              feed_new_to_active()
+            end)
+          end)
+        end
+
+        local function close()
+          closed = true
+          local prev = active
+          active = nil
+          wake_consumer(prev)
+          finish_collection(true)
+        end
+
+        local function callable(_, _, process_result, process_complete)
+          if closed then
+            return
+          end
+          start_collection()
+
+          gen = gen + 1
+          local prev = active
+          local consumer = {
+            gen = gen,
+            process_result = process_result,
+            process_complete = process_complete,
+            next_idx = 1,
+            caught_up = false,
+            finished = false,
+            wake = nil,
+          }
+          active = consumer
+          wake_consumer(prev)
+
+          local batch = 0
+          while consumer.next_idx <= #entries do
+            if active ~= consumer or closed then
+              return
+            end
+            local e = entries[consumer.next_idx]
+            consumer.next_idx = consumer.next_idx + 1
+            if process_result(e) then
+              consumer.finished = true
+              return
+            end
+            batch = batch + 1
+            if batch >= 500 then
+              batch = 0
+              async.util.scheduler()
+            end
+          end
+
+          if active ~= consumer or closed then
+            return
+          end
+
+          if job_done then
+            consumer.finished = true
+            process_complete()
+            return
+          end
+
+          -- 収集中: 新規チャンクを feed_new_to_active() で逐次流し込み、完了か次の入力で終了
+          local tx, rx = channel.oneshot()
+          consumer.wake = tx
+          consumer.caught_up = true
+          feed_new_to_active()
+          if not consumer.finished and active == consumer and not closed then
+            rx()
+          end
+        end
+
+        return setmetatable({
+          close = close,
+          results = entries,
+          entry_maker = entry_maker,
+        }, {
+          __call = callable,
+        })
+      end
+
       local function run_buffers_and_files()
         local pickers = require("telescope.pickers")
         local sorters = require("telescope.sorters")
         local conf = require("telescope.config").values
         local entry_display = require("telescope.pickers.entry_display")
         local utils = require("telescope.utils")
-        local async_oneshot_finder = require("telescope.finders.async_oneshot_finder")
 
         local cwd = vim.uv.cwd()
         local real_cwd = vim.uv.fs_realpath(cwd) or cwd
@@ -650,7 +925,7 @@ return {
         end
 
         -- 2. ファイル一覧を非同期取得（開いているバッファと重複するファイルは除外）
-        local cmd_list = vim.deepcopy(get_find_command())
+        local cmd_list = vim.deepcopy(get_find_command(cwd))
         local command = table.remove(cmd_list, 1)
 
         local function file_entry_maker(line)
@@ -680,10 +955,11 @@ return {
           }
         end
 
-        local finder = async_oneshot_finder({
+        local finder = new_cached_async_finder({
           results = buffer_entries,
           entry_maker = file_entry_maker,
           cwd = cwd,
+          max_results = 50000,
           fn_command = function()
             return {
               command = command,
